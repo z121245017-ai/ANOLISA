@@ -608,12 +608,17 @@ def _build_conversation_for_user_agent(session_file: str) -> list:
     return messages
 
 
+class _UserAgentError(RuntimeError):
+    """The simulated user could not complete a dialogue turn."""
+
+
 def _call_user_agent_llm(ua_config: dict, persona: str,
                           conversation: list) -> str | None:
     """Call the UserAgent LLM to generate a simulated user response.
 
     Uses the same prompt format as claw-eval's UserAgent class.
-    Returns the response text, or None if user is satisfied ([DONE]).
+    Return the reply or None for [DONE]. Raise _UserAgentError if the
+    simulated user could not supply a reply.
     """
     import random
 
@@ -650,17 +655,16 @@ def _call_user_agent_llm(ua_config: dict, persona: str,
 
     try:
         from openai import OpenAI
-    except ImportError:
-        log("[WARNING] openai package not available for UserAgent")
-        return None
+    except ImportError as exc:
+        raise _UserAgentError("UserAgent requires the openai package") from exc
 
     client = OpenAI(
         api_key=ua_config["api_key"],
         base_url=ua_config["base_url"],
     )
 
-    max_retries = 10
-    for attempt in range(max_retries):
+    max_attempts = 10
+    for attempt in range(1, max_attempts + 1):
         try:
             resp = client.chat.completions.create(
                 model=ua_config["model_id"],
@@ -672,18 +676,22 @@ def _call_user_agent_llm(ua_config: dict, persona: str,
                 max_tokens=65536,
             )
             text = (resp.choices[0].message.content or "").strip()
-            if "[DONE]" in text:
-                return None
-            if text:
-                return text
-            return None
+            break
         except Exception as exc:
-            delay = min(2 ** (attempt + 1), 16) + random.uniform(0, 1)
-            log(f"  [user-agent-retry] {type(exc).__name__}, "
-                f"attempt {attempt + 1}/{max_retries}, waiting {delay:.1f}s ...")
+            if attempt == max_attempts:
+                raise _UserAgentError(
+                    f"UserAgent {type(exc).__name__} after {attempt} attempts"
+                ) from exc
+            delay = min(2**attempt, 16) + random.uniform(0, 1)
+            log(
+                f"  [user-agent-retry] {type(exc).__name__}, "
+                f"attempt {attempt}/{max_attempts}, waiting {delay:.1f}s ..."
+            )
             time.sleep(delay)
 
-    return None
+    if not text:
+        raise _UserAgentError("UserAgent returned an empty reply")
+    return None if "[DONE]" in text else text
 
 
 def _run_agent_continue(session_id: str, message: str, timeout: int,
@@ -822,7 +830,11 @@ def run_agent_with_user_agent(session_id: str, task_yaml: str, timeout: int,
         conversation = _build_conversation_for_user_agent(session_file)
         log(f"  [user-agent] Round {round_num}/{max_rounds}: calling UserAgent LLM...")
 
-        ua_reply = _call_user_agent_llm(ua_config, persona, conversation)
+        try:
+            ua_reply = _call_user_agent_llm(ua_config, persona, conversation)
+        except _UserAgentError as exc:
+            _set_agent_error(f"{exc} at round {round_num}")
+            return ""
 
         if ua_reply is None:
             log(f"  [user-agent] User satisfied ([DONE]) at round {round_num}")

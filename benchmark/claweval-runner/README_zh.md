@@ -142,6 +142,11 @@ ID 的会话时也遵循这一规则。后续轮次的会话记录缺失时，�
 | `--resume-from DIR` | — | 在已有 trace 目录上续跑未完成的任务/试验（读取 `batch_checkpoint.json` 或回退读取 `batch_results.json`） |
 | `--retry-failed` | false | 需配合 `--resume-from DIR` 使用；保留无 `error` 的试验，重跑报错及未执行的试验 |
 
+C 类任务启用模拟用户后，如果缺少 `openai` 包、收到空回复或连续请求失败
+10 次，运行器会将本次试验记为执行错误，跳过未完成对话的评分。批量评测时
+可用 `--resume-from DIR --retry-failed` 重跑这些试验。模拟用户回复 `[DONE]`
+时，对话仍正常结束。
+
 执行限制参数（`--timeout`、`--parallel`、`--chunk-size` 和 `--trials`）必须
 是正整数。`--grade-parallel` 可设为零以自动选择 worker 数，或设为正整数。
 无效限制会在评测环境初始化前报错。

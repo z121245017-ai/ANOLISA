@@ -151,6 +151,12 @@ ID. If the continuation transcript is missing, the runner reports that failure.
 | `--resume-from DIR` | — | Resume unfinished tasks/trials inside an existing trace directory (reads `batch_checkpoint.json` or legacy `batch_results.json`) |
 | `--retry-failed` | false | Requires `--resume-from DIR`; retains non-errored trials and re-runs errored and unattempted trials |
 
+For C tasks with a simulated user, the runner records an execution error if
+the `openai` package is missing, the reply is empty or all ten attempts fail.
+It skips grading the partial dialogue. Use `--resume-from DIR --retry-failed`
+to retry these trials in a batch. A `[DONE]` reply still ends the dialogue
+normally.
+
 Execution limits (`--timeout`, `--parallel`, `--chunk-size`, and `--trials`)
 must be positive integers. `--grade-parallel` accepts zero for automatic worker
 selection or a positive worker count. Invalid limits fail before evaluation setup.
